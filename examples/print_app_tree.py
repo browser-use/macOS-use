@@ -8,7 +8,7 @@ import Cocoa
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from mlx_use.mac.tree import MacUITreeBuilder
-from mlx_use.controller.service import Controller
+from mlx_use.controller.service import Controller, _find_best_running_app
 from mlx_use.controller.views import OpenAppAction
 from mlx_use.agent.views import ActionModel
 
@@ -38,13 +38,13 @@ async def print_app_tree(app_name: str):
 		
 		# Find the app's PID
 		app_pid = None
-		for app in workspace.runningApplications():
-			if app.bundleIdentifier() and bundle_id.lower() in app.bundleIdentifier().lower():
-				print(f'Found {formatted_app_name}!')
-				print(f'Bundle ID: {app.bundleIdentifier()}')
-				app_pid = app.processIdentifier()
-				print(f'PID: {app_pid}')
-				break
+		best_app = _find_best_running_app(workspace, formatted_app_name)
+		if best_app is not None:
+			print(f'Found {formatted_app_name}!')
+			print(f'Localized name: {best_app.localizedName()}')
+			print(f'Bundle ID: {best_app.bundleIdentifier()}')
+			app_pid = best_app.processIdentifier()
+			print(f'PID: {app_pid}')
 				
 		if not app_pid:
 			print(f'❌ Could not find {formatted_app_name} app')
