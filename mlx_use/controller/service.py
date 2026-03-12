@@ -7,6 +7,50 @@ import subprocess
 import Cocoa
 from playwright.async_api import Page
 
+
+def _score_running_app(app, app_name: str) -> int:
+	"""Prefer the real app process over helper/background processes."""
+	name = (str(app.localizedName() or '')).lower()
+	bundle_id = (str(app.bundleIdentifier() or '')).lower()
+	target = app_name.lower()
+	score = 0
+
+	if name == target:
+		score += 100
+	elif target in name:
+		score += 40
+
+	if bundle_id == f'com.apple.{target}':
+		score += 120
+	elif bundle_id.endswith(f'.{target}'):
+		score += 80
+	elif target in bundle_id:
+		score += 20
+
+	if 'helper' in name or 'helper' in bundle_id:
+		score -= 200
+	if 'platformsupport' in name or 'platformsupport' in bundle_id:
+		score -= 200
+	if 'web content' in name or 'webcontent' in bundle_id:
+		score -= 120
+
+	return score
+
+
+def _find_best_running_app(workspace, app_name: str):
+	apps = list(workspace.runningApplications())
+	scored = []
+	for app in apps:
+		try:
+			scored.append((_score_running_app(app, app_name), app))
+		except Exception:
+			continue
+	if not scored:
+		return None
+	scored.sort(key=lambda item: item[0], reverse=True)
+	best_score, best_app = scored[0]
+	return best_app if best_score > 0 else None
+
 from mlx_use.agent.views import ActionModel, ActionResult
 from mlx_use.controller.registry.service import Registry
 from mlx_use.controller.views import (
@@ -188,12 +232,12 @@ class Controller:
 
 			await asyncio.sleep(1)  # Give it a moment to appear in running apps
 			pid = None
-			for app in workspace.runningApplications():
-				if app.bundleIdentifier() and app_name.lower() in app.bundleIdentifier().lower():
-					logging.debug(f'Bundle ID: {app.bundleIdentifier()}')
-					pid = app.processIdentifier()
-					logging.debug(f'PID: {pid}')
-					break
+			best_app = _find_best_running_app(workspace, app_name)
+			if best_app is not None:
+				logging.debug(f'Localized name: {best_app.localizedName()}')
+				logging.debug(f'Bundle ID: {best_app.bundleIdentifier()}')
+				pid = best_app.processIdentifier()
+				logging.debug(f'PID: {pid}')
 
 			# If no PID is found, try to find the app by name with pgrep -i 
 			if pid is None:
